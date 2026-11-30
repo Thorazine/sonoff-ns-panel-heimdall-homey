@@ -7,11 +7,15 @@ use App\Models\ActivityLog;
 use App\Models\Setting;
 use App\Services\HomeyService;
 use BackedEnum;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TimePicker;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
@@ -36,6 +40,7 @@ class ManageSettings extends Page
     public function mount(): void
     {
         $public = Setting::publicSettings();
+        $sleepMode = Setting::sleepModeSettings();
 
         $this->form->fill([
             'homey_base_url' => (string) Setting::getValue('homey_base_url', ''),
@@ -43,6 +48,9 @@ class ManageSettings extends Page
             'rain_window_minutes' => $public['rainWindowMinutes'],
             'weather_lat' => Setting::getValue('weather_lat'),
             'weather_lon' => Setting::getValue('weather_lon'),
+            'sleep_mode_enabled' => $sleepMode['enabled'],
+            'sleep_mode_start' => $sleepMode['start'],
+            'sleep_mode_end' => $sleepMode['end'],
         ]);
     }
 
@@ -88,6 +96,47 @@ class ManageSettings extends Page
                             ->label('Lengtegraad (optioneel)')
                             ->placeholder('Automatisch via Homey')
                             ->numeric(),
+                    ]),
+
+                Section::make('Slaapstand')
+                    ->description('Tijdens de slaapstand wordt het zwarte stand-byscherm volledig zwart zonder weer, meldingen of iconen. Tikken op het scherm wekt het paneel gewoon op.')
+                    ->columns(3)
+                    ->components([
+                        Toggle::make('sleep_mode_enabled')
+                            ->label('Slaapstand inschakelen')
+                            ->helperText('Standaard actief van 23:00 tot 06:00.')
+                            ->inline(false)
+                            ->live(),
+
+                        TimePicker::make('sleep_mode_start')
+                            ->label('Starttijd')
+                            ->seconds(false)
+                            ->format('H:i')
+                            ->required(fn (Get $get): bool => (bool) $get('sleep_mode_enabled'))
+                            ->disabled(fn (Get $get): bool => ! $get('sleep_mode_enabled'))
+                            ->dehydrated(),
+
+                        TimePicker::make('sleep_mode_end')
+                            ->label('Eindtijd')
+                            ->seconds(false)
+                            ->format('H:i')
+                            ->required(fn (Get $get): bool => (bool) $get('sleep_mode_enabled'))
+                            ->disabled(fn (Get $get): bool => ! $get('sleep_mode_enabled'))
+                            ->dehydrated()
+                            ->rule(function (Get $get): Closure {
+                                return function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                    if (! $get('sleep_mode_enabled')) {
+                                        return;
+                                    }
+
+                                    $start = Setting::normalizeTimeString($get('sleep_mode_start'), '');
+                                    $end = Setting::normalizeTimeString($value, '');
+
+                                    if ($start !== '' && $end !== '' && $start === $end) {
+                                        $fail('De eindtijd moet anders zijn dan de starttijd.');
+                                    }
+                                };
+                            }),
                     ]),
             ]);
     }
@@ -135,6 +184,9 @@ class ManageSettings extends Page
             'rain_window_minutes' => (int) ($state['rain_window_minutes'] ?? 75),
             'weather_lat' => ($state['weather_lat'] ?? '') !== '' && $state['weather_lat'] !== null ? (string) $state['weather_lat'] : null,
             'weather_lon' => ($state['weather_lon'] ?? '') !== '' && $state['weather_lon'] !== null ? (string) $state['weather_lon'] : null,
+            'sleep_mode_enabled' => ! empty($state['sleep_mode_enabled']) ? '1' : '0',
+            'sleep_mode_start' => Setting::normalizeTimeString($state['sleep_mode_start'] ?? null, '23:00'),
+            'sleep_mode_end' => Setting::normalizeTimeString($state['sleep_mode_end'] ?? null, '06:00'),
         ]);
 
         ActivityLog::record(LogLevel::Info, 'Admin instellingen bijgewerkt');

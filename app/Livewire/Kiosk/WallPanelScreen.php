@@ -36,6 +36,8 @@ class WallPanelScreen extends Component
 
     public bool $isAsleep = true;
 
+    public bool $isSleepModeActive = false;
+
     public ?int $focusedCameraId = null;
 
     public bool $doorbellActive = false;
@@ -95,6 +97,7 @@ class WallPanelScreen extends Component
 
         $this->isAsleep = ($this->module === null && $this->menu === null);
         $this->isConfigured = app(HomeyService::class)->isConfigured();
+        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
         $this->checkDoorbell();
     }
 
@@ -110,8 +113,10 @@ class WallPanelScreen extends Component
         }
 
         $this->isAsleep = true;
+        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
         $this->module = null;
         $this->menu = null;
+        $this->feedbackMsg = null;
         $this->confirmingSlot = null;
         $this->confirmingAllOff = false;
         $this->focusedCameraId = null;
@@ -127,6 +132,7 @@ class WallPanelScreen extends Component
         $trash = app(TrashService::class);
 
         $this->isConfigured = $homey->isConfigured();
+        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
 
         if (! $this->isConfigured) {
             $this->alarmStatus = null;

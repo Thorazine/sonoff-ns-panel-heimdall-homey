@@ -1,8 +1,12 @@
 <div
     @if ($isConfigured)
         wire:init="refreshDashboard"
-        wire:poll.300s="refreshDashboard"
+        wire:poll.30s="pollDashboard"
         wire:click="openHub"
+    @endif
+    @if ($isConfigured && $isSleepModeActive)
+        data-sleep-mode="active"
+        aria-label="Slaapstand — tik voor bediening"
     @endif
     class="w-full h-full bg-black cursor-pointer relative overflow-hidden flex flex-col items-center justify-center p-4 gap-3"
 >
@@ -15,7 +19,7 @@
                 De Homey Pro verbinding is nog niet ingesteld. Configureer het paneel vanaf een ander apparaat via <code class="text-gray-200">/admin</code> op het lokale netwerk.
             </p>
         </div>
-    @else
+    @elseif (! $isSleepModeActive)
         {{-- Compact Top Bar when alert cards ARE visible --}}
         @if ($outdoorWeather && count($dashboardItems) > 0)
             <div class="w-full flex items-center justify-center gap-2.5 py-1.5 px-4 rounded-2xl bg-gray-950/90 border border-gray-800/80 shrink-0 tabular-nums select-none">

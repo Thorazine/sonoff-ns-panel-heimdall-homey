@@ -134,7 +134,10 @@
         {{-- PURE BLACK AMBIENT STANDBY SCREEN (KRABBEN / PARAPLU / KLIKO / WEER)   --}}
         {{-- ===================================================================== --}}
         <section
-            aria-label="Stand-by scherm {{ $wallPanel->name }}"
+            aria-label="{{ $isSleepModeActive ? 'Slaapstand — tik voor bediening' : 'Stand-by scherm '.$wallPanel->name }}"
+            @if ($isSleepModeActive)
+                data-sleep-mode="active"
+            @endif
             wire:click="wakeUp"
             class="w-full h-full bg-black cursor-pointer relative overflow-clip flex flex-col items-center justify-center gap-5 select-none"
         >
@@ -147,7 +150,7 @@
                         De Homey Pro verbinding is nog niet ingesteld. Configureer het paneel vanaf een ander apparaat op het lokale netwerk.
                     </p>
                 </div>
-            @else
+            @elseif (! $isSleepModeActive)
                 {{-- Compact Top Weather Bar when alert cards (Krabben / Paraplu / Kliko) ARE active --}}
                 @if ($outdoorWeather && count($dashboardItems) > 0)
                     <div class="flex items-center justify-center gap-3 py-2 px-6 rounded-2xl bg-gray-950/90 border border-gray-800 shrink-0 tabular-nums">

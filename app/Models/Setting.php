@@ -6,6 +6,8 @@ use App\Enums\KioskModule;
 use App\Enums\MenuBlockColor;
 use App\Enums\MenuBlockIcon;
 use App\Services\HomeyService;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -46,6 +48,9 @@ class Setting extends Model
         'rain_window_minutes' => 75,
         'weather_lat' => null,
         'weather_lon' => null,
+        'sleep_mode_enabled' => '1',
+        'sleep_mode_start' => '23:00',
+        'sleep_mode_end' => '06:00',
         'all_off_flow_id' => '',
         'all_off_title' => 'ALLES UITZETTEN?',
         'all_off_subtitle' => 'Weet je zeker dat je alles in huis wilt uitschakelen?',
@@ -158,6 +163,69 @@ class Setting extends Model
             'lockoutSeconds' => max(10, min(600, (int) static::getValue('lockout_seconds', 60))),
             'rainWindowMinutes' => max(15, min(180, (int) static::getValue('rain_window_minutes', 75))),
         ];
+    }
+
+    public static function normalizeTimeString(mixed $value, string $fallback): string
+    {
+        if (! is_string($value) && ! is_numeric($value)) {
+            return $fallback;
+        }
+
+        $trimmed = trim((string) $value);
+        if (! preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?$/', $trimmed, $matches)) {
+            return $fallback;
+        }
+
+        $hour = (int) $matches[1];
+        $minute = (int) $matches[2];
+
+        if ($hour < 0 || $hour > 23 || $minute < 0 || $minute > 59) {
+            return $fallback;
+        }
+
+        return sprintf('%02d:%02d', $hour, $minute);
+    }
+
+    /**
+     * @return array{enabled: bool, start: string, end: string}
+     */
+    public static function sleepModeSettings(): array
+    {
+        $rawEnabled = strtolower(trim((string) static::getValue('sleep_mode_enabled', '1')));
+
+        return [
+            'enabled' => ! in_array($rawEnabled, ['0', 'false', 'off', ''], true),
+            'start' => static::normalizeTimeString(static::getValue('sleep_mode_start', '23:00'), '23:00'),
+            'end' => static::normalizeTimeString(static::getValue('sleep_mode_end', '06:00'), '06:00'),
+        ];
+    }
+
+    public static function isSleepModeActive(?CarbonInterface $now = null): bool
+    {
+        $settings = static::sleepModeSettings();
+        if (! $settings['enabled']) {
+            return false;
+        }
+
+        [$startHour, $startMinute] = array_map('intval', explode(':', $settings['start']));
+        [$endHour, $endMinute] = array_map('intval', explode(':', $settings['end']));
+
+        $startMinutes = ($startHour * 60) + $startMinute;
+        $endMinutes = ($endHour * 60) + $endMinute;
+
+        if ($startMinutes === $endMinutes) {
+            return false;
+        }
+
+        $timezone = (string) config('app.timezone', 'Europe/Amsterdam');
+        $nowDt = CarbonImmutable::instance($now ?? now())->setTimezone($timezone);
+        $currentMinutes = ($nowDt->hour * 60) + $nowDt->minute;
+
+        if ($startMinutes > $endMinutes) {
+            return $currentMinutes >= $startMinutes || $currentMinutes < $endMinutes;
+        }
+
+        return $currentMinutes >= $startMinutes && $currentMinutes < $endMinutes;
     }
 
     /**

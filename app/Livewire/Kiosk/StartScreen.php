@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Kiosk;
 
+use App\Models\Setting;
 use App\Services\HomeyService;
 use App\Services\TrashService;
 use App\Services\WeatherService;
@@ -14,6 +15,10 @@ use Livewire\Component;
 class StartScreen extends Component
 {
     public bool $isConfigured = true;
+
+    public bool $isSleepModeActive = false;
+
+    public ?int $lastDashboardRefreshAt = null;
 
     /** @var array{tempLabel: string, feelsLikeLabel: string|null, icon: string|null, conditionLabel: string|null}|null */
     public ?array $outdoorWeather = null;
@@ -30,6 +35,25 @@ class StartScreen extends Component
         }
 
         $this->isConfigured = app(HomeyService::class)->isConfigured();
+        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
+    }
+
+    public function pollDashboard(): void
+    {
+        $this->isConfigured = app(HomeyService::class)->isConfigured();
+        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
+
+        if (! $this->isConfigured || $this->isSleepModeActive) {
+            $this->outdoorWeather = null;
+            $this->dashboardItems = [];
+            $this->lastDashboardRefreshAt = null;
+
+            return;
+        }
+
+        if ($this->lastDashboardRefreshAt === null || (now()->timestamp - $this->lastDashboardRefreshAt) >= 300) {
+            $this->refreshDashboard();
+        }
     }
 
     public function refreshDashboard(): void
@@ -39,9 +63,12 @@ class StartScreen extends Component
         $trash = app(TrashService::class);
 
         $this->isConfigured = $homey->isConfigured();
-        if (! $this->isConfigured) {
+        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
+
+        if (! $this->isConfigured || $this->isSleepModeActive) {
             $this->outdoorWeather = null;
             $this->dashboardItems = [];
+            $this->lastDashboardRefreshAt = null;
 
             return;
         }
@@ -69,6 +96,7 @@ class StartScreen extends Component
         array_push($items, ...$trashItems);
 
         $this->dashboardItems = $items;
+        $this->lastDashboardRefreshAt = $now->timestamp;
     }
 
     public function openHub(): void
