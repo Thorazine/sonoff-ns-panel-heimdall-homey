@@ -375,8 +375,85 @@ export function reolinkStreamTile(config = {}) {
 
 window.reolinkStreamTile = reolinkStreamTile;
 
+export function isWithinSleepWindow(config) {
+    if (!config || !config.enabled) {
+        return false;
+    }
+
+    const parseMinutes = (value) => {
+        const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})/);
+        if (!match) return null;
+        const hours = Number.parseInt(match[1], 10);
+        const minutes = Number.parseInt(match[2], 10);
+        if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+        return (hours * 60) + minutes;
+    };
+
+    const start = parseMinutes(config.start);
+    const end = parseMinutes(config.end);
+    if (start === null || end === null || start === end) {
+        return false;
+    }
+
+    let currentMinutes;
+    try {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+            timeZone: config.timezone || 'Europe/Amsterdam',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+        }).formatToParts(new Date());
+        const h = Number.parseInt(parts.find((p) => p.type === 'hour')?.value ?? '', 10);
+        const m = Number.parseInt(parts.find((p) => p.type === 'minute')?.value ?? '', 10);
+        if (!Number.isNaN(h) && !Number.isNaN(m)) {
+            currentMinutes = ((h % 24) * 60) + m;
+        }
+    } catch (_) {
+        // Fallback to local wall-clock time below
+    }
+
+    if (currentMinutes === undefined) {
+        const now = new Date();
+        currentMinutes = (now.getHours() * 60) + now.getMinutes();
+    }
+
+    if (start > end) {
+        return currentMinutes >= start || currentMinutes < end;
+    }
+
+    return currentMinutes >= start && currentMinutes < end;
+}
+
+window.isWithinSleepWindow = isWithinSleepWindow;
+
 document.addEventListener('alpine:init', () => {
     if (window.Alpine && typeof window.Alpine.data === 'function') {
         window.Alpine.data('reolinkStreamTile', reolinkStreamTile);
     }
+});
+
+document.addEventListener('livewire:init', () => {
+    if (!window.Livewire || typeof window.Livewire.hook !== 'function') {
+        return;
+    }
+
+    window.Livewire.hook('request', ({ fail }) => {
+        fail(({ status, content, preventDefault }) => {
+            if (status === 419) {
+                preventDefault();
+                window.location.reload();
+                return;
+            }
+
+            // During deployment maintenance mode (503) or post-deploy mismatch (500),
+            // avoid blocking kiosk screens with modals and reload once the server recovers.
+            if ((status === 503 || status === 500) && content !== null) {
+                preventDefault();
+                if (!window.__heimdallReloadScheduled) {
+                    window.__heimdallReloadScheduled = true;
+                    setTimeout(() => window.location.reload(), 5000);
+                }
+            }
+        });
+    });
 });

@@ -18,6 +18,14 @@ class StartScreen extends Component
 
     public bool $isSleepModeActive = false;
 
+    /** @var array{enabled: bool, start: string, end: string, timezone: string} */
+    public array $sleepMode = [
+        'enabled' => true,
+        'start' => '23:00',
+        'end' => '06:00',
+        'timezone' => 'Europe/Amsterdam',
+    ];
+
     public ?int $lastDashboardRefreshAt = null;
 
     /** @var array{tempLabel: string, feelsLikeLabel: string|null, icon: string|null, conditionLabel: string|null}|null */
@@ -35,13 +43,22 @@ class StartScreen extends Component
         }
 
         $this->isConfigured = app(HomeyService::class)->isConfigured();
+        $this->syncSleepModeState();
+    }
+
+    protected function syncSleepModeState(): void
+    {
+        $this->sleepMode = [
+            ...Setting::sleepModeSettings(),
+            'timezone' => (string) config('app.timezone', 'Europe/Amsterdam'),
+        ];
         $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
     }
 
     public function pollDashboard(): void
     {
         $this->isConfigured = app(HomeyService::class)->isConfigured();
-        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
+        $this->syncSleepModeState();
 
         if (! $this->isConfigured || $this->isSleepModeActive) {
             $this->outdoorWeather = null;
@@ -63,7 +80,7 @@ class StartScreen extends Component
         $trash = app(TrashService::class);
 
         $this->isConfigured = $homey->isConfigured();
-        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
+        $this->syncSleepModeState();
 
         if (! $this->isConfigured || $this->isSleepModeActive) {
             $this->outdoorWeather = null;
@@ -106,6 +123,8 @@ class StartScreen extends Component
 
     public function render()
     {
+        $this->syncSleepModeState();
+
         return view('livewire.kiosk.start-screen');
     }
 }

@@ -1,9 +1,33 @@
 <div
     @if ($isConfigured)
         wire:init="refreshDashboard"
-        wire:poll.30s="pollDashboard"
+        wire:poll.keep-alive.30s="pollDashboard"
         wire:click="openHub"
     @endif
+    x-data="{
+        sleepCheckTimer: null,
+        lastClockSleep: null,
+        clientSleepActive: @js($isConfigured && $isSleepModeActive),
+        updateClientSleep() {
+            const byClock = typeof window.isWithinSleepWindow === 'function'
+                ? window.isWithinSleepWindow($wire.sleepMode)
+                : false;
+            this.clientSleepActive = Boolean($wire.isConfigured) && (Boolean($wire.isSleepModeActive) || byClock);
+            if (this.lastClockSleep !== null && this.lastClockSleep !== byClock) {
+                $wire.pollDashboard();
+            }
+            this.lastClockSleep = byClock;
+        },
+        destroy() {
+            if (this.sleepCheckTimer) clearInterval(this.sleepCheckTimer);
+        }
+    }"
+    x-init="
+        updateClientSleep();
+        sleepCheckTimer = setInterval(() => updateClientSleep(), 5000);
+        $watch('$wire.isSleepModeActive', () => updateClientSleep());
+        $watch('$wire.sleepMode', () => updateClientSleep());
+    "
     @if ($isConfigured && $isSleepModeActive)
         data-sleep-mode="active"
         aria-label="Slaapstand — tik voor bediening"
@@ -20,6 +44,10 @@
             </p>
         </div>
     @elseif (! $isSleepModeActive)
+        <div
+            x-show="!clientSleepActive"
+            class="w-full h-full flex flex-col items-center justify-center gap-3"
+        >
         {{-- Compact Top Bar when alert cards ARE visible --}}
         @if ($outdoorWeather && count($dashboardItems) > 0)
             <div class="w-full flex items-center justify-center gap-2.5 py-1.5 px-4 rounded-2xl bg-gray-950/90 border border-gray-800/80 shrink-0 tabular-nums select-none">
@@ -85,5 +113,6 @@
                 @endforeach
             </div>
         @endif
+        </div>
     @endif
 </div>

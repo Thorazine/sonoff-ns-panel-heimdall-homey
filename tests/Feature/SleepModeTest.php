@@ -267,3 +267,53 @@ test('WallPanelScreen standby is completely black during sleep mode while tap-to
         ->assertSet('doorbellActive', true)
         ->assertSee('ER WORDT AANGEBELD');
 });
+
+test('WallPanelScreen transitions smoothly into and out of sleep mode via unified keep-alive polling without colliding poll directives', function (): void {
+    Http::fake([
+        'https://gpsgadget.buienradar.nl/*' => Http::response("000|22:55\n000|23:00\n", 200),
+        'https://api.open-meteo.com/*' => Http::response([
+            'current' => [
+                'temperature_2m' => 5.1,
+                'apparent_temperature' => 3.0,
+                'weather_code' => 3,
+                'is_day' => 0,
+            ],
+            'hourly' => [
+                'time' => ['2026-11-09T04:00'],
+                'temperature_2m' => [4.0],
+            ],
+        ], 200),
+        'http://192.168.1.50/*' => Http::response([], 200),
+    ]);
+
+    $panels = WallPanel::ensureDefaultsExist();
+    /** @var WallPanel $firstFloor */
+    $firstFloor = $panels->firstWhere('slug', 'eerste-verdieping');
+
+    // 22:59 -> Awake standby showing outdoor weather, single unified keep-alive poll
+    Carbon::setTestNow(Carbon::create(2026, 11, 8, 22, 59, 0, 'Europe/Amsterdam'));
+
+    $screen = Livewire::test(WallPanelScreen::class, ['wallPanel' => $firstFloor])
+        ->assertSeeHtml('wire:poll.keep-alive.2s="pollWallPanel"')
+        ->assertDontSeeHtml('wire:poll.60s')
+        ->call('refreshSidebar')
+        ->assertSet('isSleepModeActive', false)
+        ->assertSee('5,1°C');
+
+    // 23:00 -> Even the 2s pollWallPanel immediately transitions standby to pitch-black sleep mode
+    Carbon::setTestNow(Carbon::create(2026, 11, 8, 23, 0, 0, 'Europe/Amsterdam'));
+
+    $screen->call('pollWallPanel')
+        ->assertSet('isSleepModeActive', true)
+        ->assertSeeHtml('data-sleep-mode="active"')
+        ->assertDontSee('5,1°C')
+        ->assertDontSeeHtml('<svg');
+
+    // 06:00 -> pollWallPanel wakes standby back up and displays weather again
+    Carbon::setTestNow(Carbon::create(2026, 11, 9, 6, 0, 0, 'Europe/Amsterdam'));
+
+    $screen->call('pollWallPanel')
+        ->assertSet('isSleepModeActive', false)
+        ->assertDontSeeHtml('data-sleep-mode="active"')
+        ->assertSee('5,1°C');
+});

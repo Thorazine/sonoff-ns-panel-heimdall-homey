@@ -38,6 +38,16 @@ class WallPanelScreen extends Component
 
     public bool $isSleepModeActive = false;
 
+    /** @var array{enabled: bool, start: string, end: string, timezone: string} */
+    public array $sleepMode = [
+        'enabled' => true,
+        'start' => '23:00',
+        'end' => '06:00',
+        'timezone' => 'Europe/Amsterdam',
+    ];
+
+    public ?int $lastSidebarRefreshAt = null;
+
     public ?int $focusedCameraId = null;
 
     public bool $doorbellActive = false;
@@ -97,8 +107,17 @@ class WallPanelScreen extends Component
 
         $this->isAsleep = ($this->module === null && $this->menu === null);
         $this->isConfigured = app(HomeyService::class)->isConfigured();
-        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
+        $this->syncSleepModeState();
         $this->checkDoorbell();
+    }
+
+    protected function syncSleepModeState(): void
+    {
+        $this->sleepMode = [
+            ...Setting::sleepModeSettings(),
+            'timezone' => (string) config('app.timezone', 'Europe/Amsterdam'),
+        ];
+        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
     }
 
     public function wakeUp(): void
@@ -113,7 +132,7 @@ class WallPanelScreen extends Component
         }
 
         $this->isAsleep = true;
-        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
+        $this->syncSleepModeState();
         $this->module = null;
         $this->menu = null;
         $this->feedbackMsg = null;
@@ -125,6 +144,20 @@ class WallPanelScreen extends Component
         $this->pendingAlarmMode = null;
     }
 
+    public function pollWallPanel(): void
+    {
+        $this->isConfigured = app(HomeyService::class)->isConfigured();
+        $this->syncSleepModeState();
+
+        if ($this->wallPanel->show_doorbell_popup) {
+            $this->checkDoorbell();
+        }
+
+        if ($this->lastSidebarRefreshAt === null || (now()->timestamp - $this->lastSidebarRefreshAt) >= 60) {
+            $this->refreshSidebar();
+        }
+    }
+
     public function refreshSidebar(): void
     {
         $homey = app(HomeyService::class);
@@ -132,12 +165,13 @@ class WallPanelScreen extends Component
         $trash = app(TrashService::class);
 
         $this->isConfigured = $homey->isConfigured();
-        $this->isSleepModeActive = $this->isConfigured && Setting::isSleepModeActive();
+        $this->syncSleepModeState();
 
         if (! $this->isConfigured) {
             $this->alarmStatus = null;
             $this->outdoorWeather = null;
             $this->dashboardItems = [];
+            $this->lastSidebarRefreshAt = now()->timestamp;
 
             return;
         }
@@ -167,10 +201,13 @@ class WallPanelScreen extends Component
         array_push($items, ...$trashItems);
 
         $this->dashboardItems = $items;
+        $this->lastSidebarRefreshAt = $now->timestamp;
     }
 
     public function checkDoorbell(): void
     {
+        $this->syncSleepModeState();
+
         if (! $this->wallPanel->show_doorbell_popup) {
             $this->doorbellActive = false;
             $this->doorbellRemainingSeconds = 0;
@@ -611,6 +648,8 @@ class WallPanelScreen extends Component
 
     public function render(): View
     {
+        $this->syncSleepModeState();
+
         $cameraSettings = Setting::cameraAndDoorbellSettings();
         $go2rtcBase = $cameraSettings['go2rtcBaseUrl'];
 

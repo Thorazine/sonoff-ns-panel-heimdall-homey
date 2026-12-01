@@ -1,11 +1,25 @@
 <div
     wire:init="refreshSidebar"
-    wire:poll.60s="refreshSidebar"
     @if ($wallPanel->show_doorbell_popup)
-        wire:poll.2s="checkDoorbell"
+        wire:poll.keep-alive.2s="pollWallPanel"
+    @else
+        wire:poll.keep-alive.30s="pollWallPanel"
     @endif
     x-data="{
         sleepTimer: null,
+        sleepCheckTimer: null,
+        lastClockSleep: null,
+        clientSleepActive: @js($isConfigured && $isSleepModeActive),
+        updateClientSleep() {
+            const byClock = typeof window.isWithinSleepWindow === 'function'
+                ? window.isWithinSleepWindow($wire.sleepMode)
+                : false;
+            this.clientSleepActive = Boolean($wire.isConfigured) && (Boolean($wire.isSleepModeActive) || byClock);
+            if (this.lastClockSleep !== null && this.lastClockSleep !== byClock) {
+                $wire.pollWallPanel();
+            }
+            this.lastClockSleep = byClock;
+        },
         scheduleSleep() {
             if (this.sleepTimer) {
                 clearTimeout(this.sleepTimer);
@@ -27,12 +41,17 @@
         },
         destroy() {
             if (this.sleepTimer) clearTimeout(this.sleepTimer);
+            if (this.sleepCheckTimer) clearInterval(this.sleepCheckTimer);
         }
     }"
     x-init="
         scheduleSleep();
+        updateClientSleep();
+        sleepCheckTimer = setInterval(() => updateClientSleep(), 5000);
         $watch('$wire.isAsleep', () => scheduleSleep());
         $watch('$wire.doorbellActive', () => scheduleSleep());
+        $watch('$wire.isSleepModeActive', () => updateClientSleep());
+        $watch('$wire.sleepMode', () => updateClientSleep());
     "
     @click.window="scheduleSleep()"
     @touchstart.window.passive="scheduleSleep()"
@@ -151,6 +170,10 @@
                     </p>
                 </div>
             @elseif (! $isSleepModeActive)
+                <div
+                    x-show="!clientSleepActive"
+                    class="w-full h-full flex flex-col items-center justify-center gap-5"
+                >
                 {{-- Compact Top Weather Bar when alert cards (Krabben / Paraplu / Kliko) ARE active --}}
                 @if ($outdoorWeather && count($dashboardItems) > 0)
                     <div class="flex items-center justify-center gap-3 py-2 px-6 rounded-2xl bg-gray-950/90 border border-gray-800 shrink-0 tabular-nums">
@@ -210,6 +233,7 @@
                         @endforeach
                     </div>
                 @endif
+                </div>
             @endif
         </section>
     @else
