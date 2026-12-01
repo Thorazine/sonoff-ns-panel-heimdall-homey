@@ -14,44 +14,53 @@
     >
         {{-- Video / Stream / Snapshot Layer --}}
         <div class="absolute inset-0 w-full h-full aspect-video bg-gray-950 flex items-center justify-center overflow-clip">
+            <img
+                x-show="snapshotSrc && (mode === 'snapshot' || ((mode === 'connecting' || mode === 'webrtc' || mode === 'video') && !videoReady))"
+                :src="snapshotSrc"
+                :alt="cameraName"
+                @load="onSnapshotLoaded()"
+                x-on:error="onSnapshotError()"
+                class="absolute inset-0 block w-full h-full aspect-video object-cover bg-black"
+            />
+
             <video
                 x-ref="videoEl"
                 x-show="mode === 'webrtc' || mode === 'connecting'"
+                @loadeddata="onVideoElementReady($event, 'webrtc')"
+                @playing="onVideoElementReady($event, 'webrtc')"
                 autoplay
                 playsinline
                 muted
-                class="block w-full h-full aspect-video object-cover bg-black"
+                :class="videoReady ? 'opacity-100' : 'opacity-0'"
+                class="relative z-[1] block w-full h-full aspect-video object-cover bg-black transition-opacity duration-200"
             ></video>
 
-            <template x-if="mode === 'video' && streamUrl">
+            <template x-if="mode === 'video' && activeVideoUrl">
                 <video
-                    :src="streamUrl"
+                    x-ref="mp4VideoEl"
+                    :src="activeVideoUrl"
+                    @loadeddata="onVideoElementReady($event, 'video')"
+                    @playing="onVideoElementReady($event, 'video')"
+                    x-on:error="onVideoElementError()"
                     autoplay
                     playsinline
                     :muted="audioMuted"
-                    class="block w-full h-full aspect-video object-cover bg-black"
+                    :class="videoReady ? 'opacity-100' : 'opacity-0'"
+                    class="relative z-[1] block w-full h-full aspect-video object-cover bg-black transition-opacity duration-200"
                 ></video>
             </template>
 
-            <template x-if="mode === 'mjpeg' && streamUrl">
+            <template x-if="mode === 'mjpeg' && activeVideoUrl">
                 <img
-                    :src="streamUrl"
+                    :src="activeVideoUrl"
                     :alt="cameraName"
-                    class="block w-full h-full aspect-video object-cover bg-black"
-                />
-            </template>
-
-            <template x-if="mode === 'snapshot' && snapshotSrc">
-                <img
-                    :src="snapshotSrc"
-                    :alt="cameraName"
-                    class="block w-full h-full aspect-video object-cover bg-black"
+                    class="relative z-[1] block w-full h-full aspect-video object-cover bg-black"
                 />
             </template>
 
             <div
-                x-show="mode === 'unconfigured' || mode === 'connecting'"
-                class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gray-900/95 text-center p-6"
+                x-show="mode === 'unconfigured' || (mode === 'connecting' && !snapshotSrc)"
+                class="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-3 bg-gray-900/95 text-center p-6"
             >
                 <x-kiosk-icon icon="video-camera" class="h-16 w-16 text-sky-300" />
                 <p class="text-xl font-bold tracking-widest uppercase text-white [text-wrap:balance]">
@@ -152,50 +161,59 @@
             x-data="reolinkStreamTile(@js($camera))"
             class="relative w-full h-full aspect-video overflow-clip bg-gray-900"
         >
+            <img
+                x-show="snapshotSrc && (mode === 'snapshot' || ((mode === 'connecting' || mode === 'webrtc' || mode === 'video') && !videoReady))"
+                :src="snapshotSrc"
+                :alt="cameraName"
+                @load="onSnapshotLoaded()"
+                x-on:error="onSnapshotError()"
+                class="absolute inset-0 block w-full h-full aspect-video object-cover bg-black"
+            />
+
             <video
                 x-ref="videoEl"
                 x-show="mode === 'webrtc' || mode === 'connecting'"
+                @loadeddata="onVideoElementReady($event, 'webrtc')"
+                @playing="onVideoElementReady($event, 'webrtc')"
                 autoplay
                 playsinline
                 muted
-                class="block w-full h-full aspect-video object-cover bg-black"
+                :class="videoReady ? 'opacity-100' : 'opacity-0'"
+                class="relative z-[1] block w-full h-full aspect-video object-cover bg-black transition-opacity duration-200"
             ></video>
 
-            <template x-if="mode === 'video' && streamUrl">
+            <template x-if="mode === 'video' && activeVideoUrl">
                 <video
-                    :src="streamUrl"
+                    x-ref="mp4VideoEl"
+                    :src="activeVideoUrl"
+                    @loadeddata="onVideoElementReady($event, 'video')"
+                    @playing="onVideoElementReady($event, 'video')"
+                    x-on:error="onVideoElementError()"
                     autoplay
                     playsinline
                     muted
-                    class="block w-full h-full aspect-video object-cover bg-black"
+                    :class="videoReady ? 'opacity-100' : 'opacity-0'"
+                    class="relative z-[1] block w-full h-full aspect-video object-cover bg-black transition-opacity duration-200"
                 ></video>
             </template>
 
-            <template x-if="mode === 'mjpeg' && streamUrl">
+            <template x-if="mode === 'mjpeg' && activeVideoUrl">
                 <img
-                    :src="streamUrl"
+                    :src="activeVideoUrl"
                     :alt="cameraName"
-                    class="block w-full h-full aspect-video object-cover bg-black"
-                />
-            </template>
-
-            <template x-if="mode === 'snapshot' && snapshotSrc">
-                <img
-                    :src="snapshotSrc"
-                    :alt="cameraName"
-                    class="block w-full h-full aspect-video object-cover bg-black"
+                    class="relative z-[1] block w-full h-full aspect-video object-cover bg-black"
                 />
             </template>
 
             <div
-                x-show="mode === 'unconfigured' || mode === 'connecting'"
-                class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gray-900/95 p-3 text-center"
+                x-show="mode === 'unconfigured' || (mode === 'connecting' && !snapshotSrc)"
+                class="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-2 bg-gray-900/95 p-3 text-center"
             >
                 <x-kiosk-icon icon="video-camera" class="h-9 w-9 text-sky-300" />
                 <span class="text-xs font-bold uppercase tracking-wider text-gray-300" x-text="statusText"></span>
             </div>
 
-            <div class="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3.5 py-2.5">
+            <div class="absolute inset-x-0 bottom-0 z-[3] flex items-center justify-between gap-2 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3.5 py-2.5">
                 <span class="truncate text-sm font-bold text-white">
                     {{ $camera['name'] }}
                 </span>

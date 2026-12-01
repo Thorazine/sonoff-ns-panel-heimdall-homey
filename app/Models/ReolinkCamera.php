@@ -38,6 +38,18 @@ class ReolinkCamera extends Model
         return $base.'/api/webrtc?src='.rawurlencode($stream);
     }
 
+    public function resolvedMp4Url(?string $go2rtcBaseUrl = null): ?string
+    {
+        $base = rtrim(trim($go2rtcBaseUrl ?? (string) Setting::getValue('go2rtc_base_url', '')), '/');
+        $stream = trim((string) ($this->go2rtc_stream ?? ''));
+
+        if ($base === '' || $stream === '') {
+            return null;
+        }
+
+        return $base.'/api/stream.mp4?src='.rawurlencode($stream);
+    }
+
     public function resolvedSnapshotUrl(?string $go2rtcBaseUrl = null): ?string
     {
         $explicit = trim((string) ($this->snapshot_url ?? ''));
@@ -69,6 +81,7 @@ class ReolinkCamera extends Model
      *     slug: string,
      *     role: string,
      *     webrtcUrl: string|null,
+     *     mp4Url: string|null,
      *     streamUrl: string|null,
      *     snapshotUrl: string|null,
      *     supportsTwoWayAudio: bool,
@@ -85,6 +98,7 @@ class ReolinkCamera extends Model
             'slug' => $this->slug,
             'role' => $this->role->value,
             'webrtcUrl' => $this->resolvedWebrtcUrl($go2rtcBaseUrl),
+            'mp4Url' => $this->resolvedMp4Url($go2rtcBaseUrl),
             'streamUrl' => $streamUrl !== '' ? $streamUrl : null,
             'snapshotUrl' => $this->resolvedSnapshotUrl($go2rtcBaseUrl),
             'supportsTwoWayAudio' => (bool) $this->supports_two_way_audio,

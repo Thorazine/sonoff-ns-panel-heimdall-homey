@@ -114,6 +114,7 @@ test('ManageCameras configures 5 Reolink cameras with go2rtc WebRTC URLs, two-wa
     $payload = $doorbellCam->toFrontendPayload();
 
     expect($payload['webrtcUrl'])->toBe('http://192.168.1.60:1984/api/webrtc?src=reolink_deurbel')
+        ->and($payload['mp4Url'])->toBe('http://192.168.1.60:1984/api/stream.mp4?src=reolink_deurbel')
         ->and($payload['snapshotUrl'])->toBe('http://192.168.1.60:1984/api/frame.jpeg?src=reolink_deurbel')
         ->and($payload['supportsTwoWayAudio'])->toBeTrue();
 

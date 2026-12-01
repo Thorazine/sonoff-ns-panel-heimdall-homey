@@ -166,11 +166,14 @@ window.bindDialogLightDismissFallback = bindDialogLightDismissFallback;
 export function reolinkStreamTile(config = {}) {
     return {
         webrtcUrl: config.webrtcUrl || null,
+        mp4Url: config.mp4Url || null,
         streamUrl: config.streamUrl || null,
         snapshotUrl: config.snapshotUrl || null,
         supportsTwoWayAudio: Boolean(config.supportsTwoWayAudio),
         cameraName: config.name || 'Camera',
         mode: 'idle',
+        activeVideoUrl: null,
+        videoReady: false,
         statusText: 'Verbinden...',
         twoWayActive: false,
         audioMuted: true,
@@ -180,18 +183,35 @@ export function reolinkStreamTile(config = {}) {
         localStream: null,
         remoteStream: null,
         snapshotTimer: null,
+        frameWatchdogTimer: null,
+        framePollTimer: null,
+        attemptId: 0,
 
         init() {
             this.connect(false);
         },
 
         destroy() {
+            this.attemptId += 1;
             this.teardown();
         },
 
+        clearWatchdogs() {
+            if (this.frameWatchdogTimer) {
+                clearTimeout(this.frameWatchdogTimer);
+                this.frameWatchdogTimer = null;
+            }
+            if (this.framePollTimer) {
+                clearInterval(this.framePollTimer);
+                this.framePollTimer = null;
+            }
+        },
+
         teardown() {
+            this.clearWatchdogs();
+
             if (this.snapshotTimer) {
-                clearInterval(this.snapshotTimer);
+                clearTimeout(this.snapshotTimer);
                 this.snapshotTimer = null;
             }
 
@@ -203,6 +223,8 @@ export function reolinkStreamTile(config = {}) {
             if (this.pc) {
                 try {
                     this.pc.ontrack = null;
+                    this.pc.oniceconnectionstatechange = null;
+                    this.pc.onconnectionstatechange = null;
                     this.pc.close();
                 } catch (_) {
                     // Ignore peer close errors
@@ -211,15 +233,31 @@ export function reolinkStreamTile(config = {}) {
             }
 
             this.remoteStream = null;
+            this.videoReady = false;
+            this.activeVideoUrl = null;
 
             if (this.$refs?.videoEl) {
                 this.$refs.videoEl.srcObject = null;
             }
         },
 
-        isMjpegStream() {
-            if (!this.streamUrl) return false;
-            return /(\.mjpg|\.mjpeg|mjpeg|stream\.mjpeg)/i.test(this.streamUrl);
+        isLocalNetworkUrl(rawUrl) {
+            if (!rawUrl) return false;
+            try {
+                const host = new URL(rawUrl, window.location.origin).hostname.toLowerCase();
+                if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+                if (host.endsWith('.lan') || host.endsWith('.local')) return true;
+                if (/^10\./.test(host) || /^192\.168\./.test(host)) return true;
+                if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) return true;
+            } catch (_) {
+                return false;
+            }
+            return false;
+        },
+
+        isMjpegStream(url) {
+            if (!url) return false;
+            return /(\.mjpg|\.mjpeg|mjpeg|stream\.mjpeg)/i.test(url);
         },
 
         refreshSnapshot() {
@@ -228,18 +266,154 @@ export function reolinkStreamTile(config = {}) {
             this.snapshotSrc = `${this.snapshotUrl}${sep}_t=${Date.now()}`;
         },
 
+        scheduleNextSnapshot(attemptId, delayMs = 1500) {
+            if (this.attemptId !== attemptId || this.mode !== 'snapshot') return;
+            if (this.snapshotTimer) {
+                clearTimeout(this.snapshotTimer);
+            }
+            this.snapshotTimer = setTimeout(() => {
+                if (this.attemptId === attemptId && this.mode === 'snapshot') {
+                    this.refreshSnapshot();
+                }
+            }, delayMs);
+        },
+
+        onSnapshotLoaded() {
+            if (this.mode === 'snapshot') {
+                this.scheduleNextSnapshot(this.attemptId, 1200);
+            }
+        },
+
+        onSnapshotError() {
+            if (this.mode === 'snapshot') {
+                this.scheduleNextSnapshot(this.attemptId, 2500);
+            }
+        },
+
+        markVideoReady(videoEl, liveLabel) {
+            if (!videoEl || (videoEl.videoWidth || 0) <= 0) {
+                return false;
+            }
+
+            this.videoReady = true;
+            this.clearWatchdogs();
+            this.statusText = liveLabel;
+            return true;
+        },
+
+        onVideoElementReady(event, expectedMode) {
+            if (this.mode !== expectedMode) return;
+            const el = event?.target;
+            const label = expectedMode === 'webrtc'
+                ? (this.twoWayActive ? '2-WEG AUDIO ACTIEF' : 'WEBRTC LIVE')
+                : 'LIVE STREAM';
+            this.markVideoReady(el, label);
+        },
+
+        onVideoElementError() {
+            if (this.mode === 'video') {
+                this.fallbackToSnapshot(this.attemptId);
+            }
+        },
+
+        fallbackToVideoStream(attemptId) {
+            if (this.attemptId !== attemptId) return;
+
+            const candidateUrl = this.streamUrl || this.mp4Url;
+            if (!candidateUrl) {
+                this.fallbackToSnapshot(attemptId);
+                return;
+            }
+
+            this.teardown();
+            this.twoWayActive = false;
+
+            if (this.isMjpegStream(candidateUrl)) {
+                this.activeVideoUrl = candidateUrl;
+                this.mode = 'mjpeg';
+                this.videoReady = true;
+                this.statusText = 'LIVE STREAM';
+                return;
+            }
+
+            if (this.snapshotUrl && !this.snapshotSrc) {
+                this.refreshSnapshot();
+            }
+
+            const sep = candidateUrl.includes('?') ? '&' : '?';
+            this.activeVideoUrl = `${candidateUrl}${sep}_t=${Date.now()}`;
+            this.mode = 'video';
+            this.videoReady = false;
+            this.statusText = 'STREAM LADEN...';
+
+            this.$nextTick(() => {
+                if (this.attemptId !== attemptId || this.mode !== 'video') return;
+                const videoEl = this.$refs?.mp4VideoEl;
+                if (videoEl) {
+                    videoEl.muted = this.audioMuted;
+                    videoEl.playsInline = true;
+                    videoEl.play().catch(() => {});
+                }
+            });
+
+            this.framePollTimer = setInterval(() => {
+                if (this.attemptId !== attemptId || this.mode !== 'video') {
+                    this.clearWatchdogs();
+                    return;
+                }
+                const videoEl = this.$refs?.mp4VideoEl;
+                if (videoEl && videoEl.videoWidth > 0) {
+                    this.markVideoReady(videoEl, 'LIVE STREAM');
+                }
+            }, 400);
+
+            this.frameWatchdogTimer = setTimeout(() => {
+                if (this.attemptId !== attemptId || this.mode !== 'video') return;
+                const videoEl = this.$refs?.mp4VideoEl;
+                if (!videoEl || videoEl.videoWidth <= 0) {
+                    this.fallbackToSnapshot(attemptId);
+                }
+            }, 6000);
+        },
+
+        fallbackToSnapshot(attemptId) {
+            if (this.attemptId !== attemptId) return;
+
+            this.teardown();
+            this.twoWayActive = false;
+
+            if (this.snapshotUrl) {
+                this.mode = 'snapshot';
+                this.statusText = 'LIVE SNAPSHOT';
+                this.refreshSnapshot();
+                return;
+            }
+
+            this.mode = 'unconfigured';
+            this.statusText = 'WACHT OP STREAM-URL';
+        },
+
         async connect(withTwoWayMic = false) {
+            this.attemptId += 1;
+            const attemptId = this.attemptId;
+
             this.teardown();
             this.micError = null;
+
+            if (this.snapshotUrl) {
+                this.refreshSnapshot();
+            }
 
             if (this.webrtcUrl && typeof RTCPeerConnection !== 'undefined') {
                 this.mode = 'connecting';
                 this.statusText = withTwoWayMic ? '2-WEG AUDIO STARTEN...' : 'WEBRTC VERBINDEN...';
 
                 try {
-                    const pc = new RTCPeerConnection({
-                        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-                    });
+                    const iceServers = this.isLocalNetworkUrl(this.webrtcUrl)
+                        ? []
+                        : [{ urls: 'stun:stun.l.google.com:19302' }];
+
+                    const pc = new RTCPeerConnection({ iceServers });
                     this.pc = pc;
                     this.remoteStream = new MediaStream();
 
@@ -276,28 +450,57 @@ export function reolinkStreamTile(config = {}) {
                         pc.addTransceiver('audio', { direction: 'recvonly' });
                     }
 
+                    if (this.attemptId !== attemptId) {
+                        return;
+                    }
+
+                    const liveLabel = this.twoWayActive ? '2-WEG AUDIO ACTIEF' : 'WEBRTC LIVE';
+
                     pc.ontrack = (event) => {
+                        if (this.attemptId !== attemptId) return;
                         if (!this.remoteStream) {
                             this.remoteStream = new MediaStream();
                         }
                         if (event.streams && event.streams[0]) {
-                            event.streams[0].getTracks().forEach((t) => this.remoteStream.addTrack(t));
+                            event.streams[0].getTracks().forEach((t) => {
+                                if (!this.remoteStream.getTracks().some((existing) => existing.id === t.id)) {
+                                    this.remoteStream.addTrack(t);
+                                }
+                            });
                         } else if (event.track) {
-                            this.remoteStream.addTrack(event.track);
+                            if (!this.remoteStream.getTracks().some((existing) => existing.id === event.track.id)) {
+                                this.remoteStream.addTrack(event.track);
+                            }
                         }
 
-                        if (this.$refs?.videoEl) {
-                            this.$refs.videoEl.srcObject = this.remoteStream;
-                            this.$refs.videoEl.muted = this.audioMuted;
-                            this.$refs.videoEl.play().catch(() => {});
+                        const videoEl = this.$refs?.videoEl;
+                        if (videoEl) {
+                            videoEl.muted = this.audioMuted;
+                            videoEl.playsInline = true;
+                            if (videoEl.srcObject !== this.remoteStream) {
+                                videoEl.srcObject = this.remoteStream;
+                            }
+                            videoEl.play().catch(() => {});
                         }
                     };
+
+                    const handlePeerFailure = () => {
+                        if (this.attemptId !== attemptId) return;
+                        const iceState = pc.iceConnectionState;
+                        const connState = pc.connectionState;
+                        if (iceState === 'failed' || connState === 'failed') {
+                            this.fallbackToVideoStream(attemptId);
+                        }
+                    };
+
+                    pc.oniceconnectionstatechange = handlePeerFailure;
+                    pc.onconnectionstatechange = handlePeerFailure;
 
                     const offer = await pc.createOffer();
                     await pc.setLocalDescription(offer);
 
                     const controller = new AbortController();
-                    const timer = setTimeout(() => controller.abort(), 5000);
+                    const timer = setTimeout(() => controller.abort(), 8000);
 
                     const response = await fetch(this.webrtcUrl, {
                         method: 'POST',
@@ -313,31 +516,60 @@ export function reolinkStreamTile(config = {}) {
                     }
 
                     const answerSdp = await response.text();
+                    if (this.attemptId !== attemptId) {
+                        return;
+                    }
+
                     await pc.setRemoteDescription({
                         type: 'answer',
                         sdp: answerSdp,
                     });
 
+                    if (this.attemptId !== attemptId) {
+                        return;
+                    }
+
                     this.mode = 'webrtc';
-                    this.statusText = this.twoWayActive ? '2-WEG AUDIO ACTIEF' : 'WEBRTC LIVE';
+                    this.statusText = 'VIDEO LADEN...';
+
+                    this.framePollTimer = setInterval(() => {
+                        if (this.attemptId !== attemptId || this.mode !== 'webrtc') {
+                            this.clearWatchdogs();
+                            return;
+                        }
+                        const videoEl = this.$refs?.videoEl;
+                        if (videoEl && videoEl.videoWidth > 0) {
+                            this.markVideoReady(videoEl, liveLabel);
+                        }
+                    }, 350);
+
+                    // If WebRTC media fails to arrive or Android WebView cannot decode the stream,
+                    // fall back cleanly over HTTP (:1984) to fMP4 and then live snapshots.
+                    this.frameWatchdogTimer = setTimeout(() => {
+                        if (this.attemptId !== attemptId || this.mode !== 'webrtc') return;
+                        const videoEl = this.$refs?.videoEl;
+                        if (!videoEl || videoEl.videoWidth <= 0) {
+                            this.fallbackToVideoStream(attemptId);
+                        }
+                    }, 6000);
+
                     return;
                 } catch (_) {
+                    if (this.attemptId !== attemptId) {
+                        return;
+                    }
                     this.twoWayActive = false;
                     this.teardown();
                 }
             }
 
-            if (this.streamUrl) {
-                this.mode = this.isMjpegStream() ? 'mjpeg' : 'video';
-                this.statusText = 'LIVE STREAM';
+            if (this.streamUrl || this.mp4Url) {
+                this.fallbackToVideoStream(attemptId);
                 return;
             }
 
             if (this.snapshotUrl) {
-                this.mode = 'snapshot';
-                this.statusText = 'LIVE SNAPSHOT';
-                this.refreshSnapshot();
-                this.snapshotTimer = setInterval(() => this.refreshSnapshot(), 2500);
+                this.fallbackToSnapshot(attemptId);
                 return;
             }
 
@@ -368,6 +600,9 @@ export function reolinkStreamTile(config = {}) {
             this.audioMuted = !this.audioMuted;
             if (this.$refs?.videoEl) {
                 this.$refs.videoEl.muted = this.audioMuted;
+            }
+            if (this.$refs?.mp4VideoEl) {
+                this.$refs.mp4VideoEl.muted = this.audioMuted;
             }
         },
     };
