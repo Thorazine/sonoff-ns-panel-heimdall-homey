@@ -87,6 +87,20 @@ trap cleanup EXIT
 # 1. Pre-flight controles
 step "Omgeving controleren"
 
+if [ -f .nvmrc ]; then
+    for candidate_nvm_dir in "${NVM_DIR:-}" "$HOME/.nvm" "/usr/local/nvm" "/opt/homebrew/opt/nvm"; do
+        if [ -n "$candidate_nvm_dir" ] && [ -s "$candidate_nvm_dir/nvm.sh" ]; then
+            export NVM_DIR="$candidate_nvm_dir"
+            set +eu
+            # shellcheck source=/dev/null
+            . "$NVM_DIR/nvm.sh" --no-use
+            nvm use >/dev/null 2>&1 || true
+            set -eu
+            break
+        fi
+    done
+fi
+
 for bin in "$PHP_BIN" "$COMPOSER_BIN" "$NPM_BIN"; do
     if ! command -v "$bin" >/dev/null 2>&1; then
         echo "❌ Vereist commando niet gevonden: $bin" >&2
@@ -133,7 +147,24 @@ COMPOSER_ALLOW_SUPERUSER=1 "$COMPOSER_BIN" install \
     --optimize-autoloader
 
 # 5. Frontend assets compileren (Vite + Tailwind CSS v4 + Filament theme)
-step "Frontend dependencies installeren en assets bouwen"
+if [ -f .nvmrc ]; then
+    NVM_SCRIPT="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+    if [ ! -s "$NVM_SCRIPT" ] && [ -s "/usr/local/nvm/nvm.sh" ]; then
+        export NVM_DIR="/usr/local/nvm"
+        NVM_SCRIPT="/usr/local/nvm/nvm.sh"
+    fi
+
+    if [ -s "$NVM_SCRIPT" ]; then
+        step "Node-versie activeren vanuit .nvmrc ($(tr -d '[:space:]' < .nvmrc))"
+        set +u
+        # shellcheck disable=SC1090
+        . "$NVM_SCRIPT"
+        nvm use || nvm install
+        set -u
+    fi
+fi
+
+step "Frontend dependencies installeren en assets bouwen (Node $(node -v))"
 rm -f public/hot
 
 if [ -f package-lock.json ]; then
