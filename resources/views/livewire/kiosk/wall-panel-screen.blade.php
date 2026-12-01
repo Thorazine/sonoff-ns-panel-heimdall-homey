@@ -127,7 +127,7 @@
             </header>
 
             <div class="flex-1 min-h-0 grid grid-cols-12 gap-3.5">
-                <div class="col-span-7 h-full min-h-0">
+                <div class="col-span-9 h-full min-h-0">
                     @if ($doorbellLayout['hero'] !== null)
                         <x-reolink-stream-tile
                             :camera="$doorbellLayout['hero']"
@@ -137,7 +137,7 @@
                     @endif
                 </div>
 
-                <div class="col-span-5 h-full min-h-0 grid grid-cols-2 grid-rows-2 gap-3">
+                <div class="col-span-3 h-full min-h-0 grid grid-cols-1 grid-rows-4 gap-2.5">
                     @foreach ($doorbellLayout['companions'] as $companionCam)
                         <x-reolink-stream-tile
                             :camera="$companionCam"
@@ -481,8 +481,8 @@
                     </div>
                 </header>
 
-                <div class="flex-1 min-h-0 grid grid-cols-12 gap-3.5">
-                    <div class="col-span-7 h-full min-h-0">
+                <div class="flex-1 min-h-0 flex flex-col gap-3">
+                    <div class="flex-1 min-h-0">
                         @if ($camerasModuleLayout['hero'] !== null)
                             <x-reolink-stream-tile
                                 :camera="$camerasModuleLayout['hero']"
@@ -492,11 +492,12 @@
                         @endif
                     </div>
 
-                    <div class="col-span-5 h-full min-h-0 grid grid-cols-2 grid-rows-2 gap-3">
+                    <div class="shrink-0 grid grid-cols-4 gap-3">
                         @foreach ($camerasModuleLayout['companions'] as $companionCam)
                             <x-reolink-stream-tile
                                 :camera="$companionCam"
                                 :is-hero="false"
+                                :aspect-landscape="true"
                                 context="module"
                             />
                         @endforeach
