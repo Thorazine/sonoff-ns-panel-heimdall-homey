@@ -83,6 +83,21 @@ services:
     networks:
       - heimdall
 
+  go2rtc:
+    image: alexxit/go2rtc:latest
+    container_name: heimdall-go2rtc
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: "${APP_TIMEZONE:-Europe/Amsterdam}"
+      REOLINK_NVR_HOST: "${REOLINK_NVR_HOST:-192.168.50.10}"
+      REOLINK_NVR_PORT: "${REOLINK_NVR_PORT:-554}"
+      REOLINK_NVR_USER: "${REOLINK_NVR_USER:-admin}"
+      REOLINK_NVR_PASSWORD: "${REOLINK_NVR_PASSWORD:-}"
+      GO2RTC_WEBRTC_CANDIDATE: "${GO2RTC_WEBRTC_CANDIDATE:-192.168.0.50:8555}"
+    volumes:
+      - ./docker/nas/go2rtc:/config
+
   deployer:
     image: heimdall-kiosk-app:latest
     container_name: heimdall-deployer

@@ -1,0 +1,20 @@
+api:
+  listen: ":1984"
+  origin: "*"
+
+webrtc:
+  listen: ":8555"
+  candidates:
+    - ${GO2RTC_WEBRTC_CANDIDATE}
+
+streams:
+  deurbel:
+    - rtsp://${REOLINK_NVR_USER}:${REOLINK_NVR_PASSWORD}@${REOLINK_NVR_HOST}:${REOLINK_NVR_PORT}/h264Preview_01_sub
+  tuin_1:
+    - rtsp://${REOLINK_NVR_USER}:${REOLINK_NVR_PASSWORD}@${REOLINK_NVR_HOST}:${REOLINK_NVR_PORT}/h264Preview_03_sub#backchannel=0
+  tuin_2:
+    - rtsp://${REOLINK_NVR_USER}:${REOLINK_NVR_PASSWORD}@${REOLINK_NVR_HOST}:${REOLINK_NVR_PORT}/h264Preview_04_sub#backchannel=0
+  tuin_3:
+    - rtsp://${REOLINK_NVR_USER}:${REOLINK_NVR_PASSWORD}@${REOLINK_NVR_HOST}:${REOLINK_NVR_PORT}/h264Preview_05_sub#backchannel=0
+  tuin_4:
+    - rtsp://${REOLINK_NVR_USER}:${REOLINK_NVR_PASSWORD}@${REOLINK_NVR_HOST}:${REOLINK_NVR_PORT}/h264Preview_06_sub#backchannel=0
