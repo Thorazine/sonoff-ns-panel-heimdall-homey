@@ -124,10 +124,10 @@ if ! grep -Eq '^APP_KEY=[^[:space:]]+' .env; then
     exit 1
 fi
 
-# 2. Onderhoudsmodus inschakelen (met automatische 5s refresh voor Kiosk-panelen)
+# 2. Onderhoudsmodus inschakelen (met eigen 503-pagina en automatische 60s refresh)
 if [ "$USE_MAINTENANCE" = true ] && [ -f vendor/autoload.php ]; then
     step "Onderhoudsmodus inschakelen"
-    "$PHP_BIN" artisan down --retry=15 --refresh=5 --no-interaction
+    "$PHP_BIN" artisan down --render="errors::503" --retry=60 --refresh=60 --no-interaction
     MAINTENANCE_ACTIVE=true
 fi
 
